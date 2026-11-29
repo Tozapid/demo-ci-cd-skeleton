@@ -110,14 +110,13 @@ jobs:
           python-version: "3.15"
       - name: Unit tests
         working-directory: lambda
-        # As the functions run: Python 3.15 with lazy imports (PEP 810).
-        env:
-          PYTHON_LAZY_IMPORTS: all
         run: |
           pip install --quiet boto3
           # What the function takes from a Lambda layer (cryptography for the PGP signatures of Hide My Email).
           if [ -f requirements.txt ]; then pip install --quiet -r requirements.txt; fi
-          python -m unittest discover -v -p '*_test.py'
+          # As the functions run: lazy imports (PEP 810). For the tests only, as pip
+          # itself does not import that way.
+          PYTHON_LAZY_IMPORTS=all python -m unittest discover -v -p '*_test.py'
 
   web:
     name: Frontend tests
