@@ -2,9 +2,9 @@
 
 One CI and deployment workflow for the demo projects on AWS:
 
-- [Hide-My-Email](https://github.com/Tozapid/Hide-My-Email)
-- [inventory-serverless-aws](https://github.com/Tozapid/inventory-serverless-aws)
-- [wiki-serverless-aws](https://github.com/Tozapid/wiki-serverless-aws)
+- [terraform-aws-hide-my-email](https://github.com/Tozapid/terraform-aws-hide-my-email)
+- [terraform-aws-inventory-serverless](https://github.com/Tozapid/terraform-aws-inventory-serverless)
+- [terraform-aws-wiki-serverless](https://github.com/Tozapid/terraform-aws-wiki-serverless)
 
 The jobs live here, in [`.github/workflows/terraform.yml`](.github/workflows/terraform.yml), a reusable workflow (`workflow_call`). Each project keeps a short caller, the same file in all of them:
 
@@ -63,7 +63,7 @@ jobs:
 
 A manual run (Actions → terraform → Run workflow) with `preview` empty deploys the branch picked there over the same site; the next push to `main` puts main back. Applies queue across branches.
 
-A project whose repository is a Terraform module (such as [cars-serverless-aws](https://github.com/Tozapid/cars-serverless-aws)) deploys its demo from a root module in a directory of its own: `working_directory: demo` in `with:` of the caller. `terraform validate`, plan, apply and the previews then run there, and `variables.tf` with the default of `name` is that directory's; `CHANGELOG.md`, `lambda/`, `web/` and `cloudfront/` stay at the top of the repository, and `terraform fmt` checks all of it. The guard against destroying a bucket, the table or the user pool also reads addresses inside modules.
+A project whose repository is a Terraform module (such as [terraform-aws-cars-serverless](https://github.com/Tozapid/terraform-aws-cars-serverless)) deploys its demo from a root module in a directory of its own: `working_directory: demo` in `with:` of the caller. `terraform validate`, plan, apply and the previews then run there, and `variables.tf` with the default of `name` is that directory's; `CHANGELOG.md`, `lambda/`, `web/` and `cloudfront/` stay at the top of the repository, and `terraform fmt` checks all of it. The guard against destroying a bucket, the table or the user pool also reads addresses inside modules.
 
 The Terraform state is `s3://$TF_STATE_BUCKET/<repository name>/terraform.tfstate`, a preview's `<repository name>/pr-<number>/terraform.tfstate`. The site address comes from the output `site_url` or `site_urls`.
 

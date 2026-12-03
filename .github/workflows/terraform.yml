@@ -1,10 +1,11 @@
 name: terraform
 
-# The CI and deployment of the demo projects (Hide-My-Email,
-# inventory-serverless-aws, wiki-serverless-aws and the others). Each of them
-# calls this workflow from .github/workflows/terraform.yml; see README.md. A
-# repository that is a Terraform module deploys its demo from a directory of
-# its own (working_directory).
+# The CI and deployment of the demo projects (terraform-aws-hide-my-email,
+# terraform-aws-inventory-serverless, terraform-aws-wiki-serverless and the
+# others). Each of them calls this workflow from
+# .github/workflows/terraform.yml; see README.md. A repository that is a
+# Terraform module deploys its demo from a directory of its own
+# (working_directory).
 #
 # It runs in the calling repository: checkout, vars, environments and the
 # OIDC token are that repository's. AWS is reached with the OIDC token: the
