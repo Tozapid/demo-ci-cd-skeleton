@@ -52,7 +52,7 @@ jobs:
 
 | Job | When | What |
 | --- | --- | --- |
-| Terraform format and validate | always | the newest `CHANGELOG.md` entry starts with `## vX.Y.Z`; `terraform fmt -check -recursive`, `terraform validate` |
+| Terraform format and validate | always | the newest `CHANGELOG.md` entry starts with `## X.Y.Z`; `terraform fmt -check -recursive`, `terraform validate` |
 | Lambda tests | always | `python -m unittest discover -p '*_test.py'` in `lambda/` |
 | Frontend tests | always | `node --check` of `web/*.js` and `cloudfront/*.js`; `npm test` in `tests/web` with Chrome, if the project has it |
 | Plan | pull requests from the repository itself | `terraform plan` of the site in the environment `demo`, summary in the run |
@@ -93,7 +93,7 @@ A preview goes when its pull request is merged or closed, by hand (`preview` and
 
    The token's `sub` names the calling repository, not this one, so each project keeps its own role.
 2. In the GitHub repository: the environment `demo`, the variables `AWS_ROLE_ARN` and `TF_STATE_BUCKET`, and optionally `ACCESS_LOGS_BUCKET`: plan and apply pass it to the stack as `TF_VAR_access_logs_bucket`, the bucket the site's CloudFront access logs go to (unset: none). No secrets.
-3. A `CHANGELOG.md` whose entries start with their version, newest first: `## v1.4.0`, optionally followed by a date or a title (`## v1.4.0 — 2026-10-12`, `## v1.4.0 — versions`). The sites take their version from the newest entry and compare it with the releases.
+3. A `CHANGELOG.md` whose entries start with their version, newest first: `## 1.4.0`, optionally followed by a date or a title (`## 1.4.0 — 2026-10-12`, `## 1.4.0 — versions`). The tag and the release are the version, `1.4.0`, as the Terraform Registry writes versions. The sites take their version from the newest entry and compare it with the releases.
 4. The caller listens to `pull_request` with `closed` among its types (the preview goes when the pull request does) and to `schedule` (the sweep), takes the inputs `preview` and `destroy` of `workflow_dispatch` and passes them on, and its job grants `contents: write` (for the release job), `id-token: write` (for the OIDC token) and `pull-requests: write` (for the comment of the preview).
 5. The ruleset on `main` requires the checks `ci / Terraform format and validate`, `ci / Lambda tests` and `ci / Frontend tests` (the caller's job, then the job here).
 
