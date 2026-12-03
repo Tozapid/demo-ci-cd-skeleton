@@ -85,8 +85,8 @@ jobs:
       - name: CHANGELOG version
         run: |
           heading=$(grep -m1 '^## ' CHANGELOG.md || true)
-          if ! printf '%s\n' "$heading" | grep -qE '^## [0-9]+\.[0-9]+\.[0-9]+( — .+)?$'; then
-            echo "::error file=CHANGELOG.md::The newest entry must start with '## X.Y.Z', optionally followed by ' — ' and a date or a title; found: $heading"
+          if ! printf '%s\n' "$heading" | grep -qE '^## v[0-9]+\.[0-9]+\.[0-9]+( — .+)?$'; then
+            echo "::error file=CHANGELOG.md::The newest entry must start with '## vX.Y.Z', optionally followed by ' — ' and a date or a title; found: $heading"
             exit 1
           fi
       - name: terraform fmt
@@ -513,13 +513,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           heading=$(grep -m1 '^## ' CHANGELOG.md)
-          # The tag is the version, X.Y.Z as in the Terraform Registry.
-          version=$(printf '%s\n' "$heading" | grep -oE '^## [0-9]+\.[0-9]+\.[0-9]+' | cut -c4-)
+          # The tag is the version, vX.Y.Z; the Terraform Registry reads it as X.Y.Z.
+          version=$(printf '%s\n' "$heading" | grep -oE '^## v[0-9]+\.[0-9]+\.[0-9]+' | cut -c4-)
           if [ -z "$version" ]; then
             echo "No version in the newest entry: $heading"
             exit 0
           fi
-          if gh release view "$version" >/dev/null 2>&1; then
+          # Older releases are tagged X.Y.Z, without the v: the same version.
+          if gh release view "$version" >/dev/null 2>&1 || gh release view "${version#v}" >/dev/null 2>&1; then
             echo "$version is out already."
             exit 0
           fi
