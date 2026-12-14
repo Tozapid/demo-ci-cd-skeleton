@@ -59,11 +59,14 @@ env:
     if not match:
         raise SystemExit("variables.tf has no default for the variable name")
     print(match.group(1))
-  # Writes comment.md into the comment of the preview on pull request NUMBER:
-  # one comment, edited each time.
-  PREVIEW_COMMENT: |
+  # Writes comment.md into a comment on pull request NUMBER: one comment for
+  # each kind, edited each time. The first line of comment.md is the marker
+  # of the kind: <!-- demo-preview --> for the preview, <!-- demo-deploy -->
+  # for a branch deployed over the site.
+  PR_COMMENT: |
+    marker=$(head -1 comment.md)
     id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --paginate \
-      --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- demo-preview -->"))) | .id' | head -1)
+      --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("'"$marker"'"))) | .id' | head -1)
     if [ -n "$id" ]; then
       gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md >/dev/null
     else
@@ -190,13 +193,17 @@ jobs:
     name: Apply
     needs: [terraform, lambda, web]
     # A push deploys main; a manual run (Actions → terraform → Run workflow) deploys
-    # the branch chosen there, over the same site, until main is deployed again.
+    # the branch chosen there, over the same site, until main is deployed again;
+    # the open pull request of that branch gets a comment that says so.
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.preview == '')
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
-    environment: demo
+    # The site is the address of the deployment, in the pull request too.
+    environment:
+      name: demo
+      url: ${{ steps.site.outputs.url }}
     # Every branch deploys the same stack: one apply at a time across branches.
     concurrency:
       group: terraform-apply
@@ -204,9 +211,11 @@ jobs:
     # Optional: the bucket the site's access logs go to (variable access_logs_bucket of the stack); unset is none.
     env:
       TF_VAR_access_logs_bucket: ${{ vars.ACCESS_LOGS_BUCKET }}
+      GH_TOKEN: ${{ github.token }}
     permissions:
       contents: read
       id-token: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
       - uses: hashicorp/setup-terraform@v4
@@ -238,11 +247,43 @@ jobs:
         run: terraform apply -no-color tfplan
       # site_url in the box inventory and the wiki, site_urls (one per domain) in Hide My Email.
       - name: Site address
+        id: site
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "> The site runs \`${GITHUB_REF_NAME}\`, not main. The next deploy of main replaces it." >> "$GITHUB_STEP_SUMMARY"
           fi
-          terraform output -json | jq -r '(.site_url.value // empty), (.site_urls.value // [] | .[])' | sed 's/^/Site: /' >> "$GITHUB_STEP_SUMMARY"
+          terraform output -json | jq -r '(.site_url.value // empty), (.site_urls.value // [] | .[])' > "$RUNNER_TEMP/urls"
+          sed 's/^/Site: /' "$RUNNER_TEMP/urls" >> "$GITHUB_STEP_SUMMARY"
+          echo "url=$(head -1 "$RUNNER_TEMP/urls")" >> "$GITHUB_OUTPUT"
+      # A branch other than main over the site: its open pull request says so,
+      # with the address, the commit and the run, or that the deploy failed.
+      - name: Comment in the pull request
+        if: always() && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref != 'refs/heads/main'
+        # The top of the repository, which is there even when the checkout failed.
+        working-directory: .
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          NUMBER=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[0].number // empty')
+          if [ -z "$NUMBER" ]; then
+            echo "No open pull request of $GITHUB_REF_NAME: nothing to comment."
+            exit 0
+          fi
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo '<!-- demo-deploy -->'
+            if [ "$OUTCOME" = success ]; then
+              echo "**Demo** runs this branch: \`${GITHUB_SHA::7}\`, deployed over the site at $(date -u '+%Y-%m-%d %H:%M') UTC by [run #$GITHUB_RUN_NUMBER]($run):"
+              echo
+              sed 's/^/- /' "$RUNNER_TEMP/urls" 2>/dev/null || true
+              echo
+              echo "The next deploy of main puts main back; run the workflow on this branch again after new pushes."
+            else
+              echo "**Demo**: the deploy of this branch (\`${GITHUB_SHA::7}\`) over the site failed, [run #$GITHUB_RUN_NUMBER]($run). The site may run part of it until the next deploy."
+            fi
+          } > comment.md
+          export NUMBER
+          bash -c "$PR_COMMENT"
 
   # The preview of a pull request, by hand: Run workflow with its number.
   # The code of its last push, as <name>-pr<number> (the deploy role may
@@ -257,7 +298,9 @@ jobs:
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
-    environment: demo
+    environment:
+      name: demo
+      url: ${{ steps.site.outputs.url }}
     concurrency:
       group: preview-${{ inputs.preview }}
       cancel-in-progress: false
@@ -310,23 +353,25 @@ jobs:
           { echo "### Preview \`$TF_VAR_name\` (#$NUMBER, ${HEAD_SHA::7})"; echo '```'; grep -E '^(Plan:|No changes)|^  # ' plan.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           terraform apply -no-color tfplan
       - name: Comment the address
+        id: site
         run: |
           urls=$(terraform output -json | jq -r '(.site_url.value // empty), (.site_urls.value // [] | .[])')
           for url in $urls; do echo "Site: $url"; done >> "$GITHUB_STEP_SUMMARY"
+          echo "url=$(head -1 <<<"$urls")" >> "$GITHUB_OUTPUT"
           {
             echo '<!-- demo-preview -->'
-            echo "**Preview** \`$TF_VAR_name\` of ${HEAD_SHA::7}:"
+            echo "**Preview** \`$TF_VAR_name\` of ${HEAD_SHA::7}, [run #$GITHUB_RUN_NUMBER]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID):"
             echo
             for url in $urls; do echo "- $url"; done
             echo
             echo "Run the workflow with #$NUMBER again to update it. It goes when the pull request is merged or closed, or after $PREVIEW_DAYS days without a deploy. A new CloudFront distribution may take a few minutes to answer."
           } > comment.md
-          bash -c "$PREVIEW_COMMENT"
+          bash -c "$PR_COMMENT"
       - name: Comment the failure
         if: failure()
         run: |
           printf '%s\n' '<!-- demo-preview -->' "**Preview** of #$NUMBER failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. What was made stays and goes with the pull request; run the workflow again to finish it." > comment.md
-          bash -c "$PREVIEW_COMMENT"
+          bash -c "$PR_COMMENT"
 
   # Which previews to destroy: the one of a merged or closed pull request,
   # the one asked for by hand, or, daily, those of pull requests no longer
@@ -490,12 +535,12 @@ jobs:
       - name: Comment
         run: |
           printf '%s\n' '<!-- demo-preview -->' "**Preview** \`$TF_VAR_name\` destroyed: $REASON." > comment.md
-          bash -c "$PREVIEW_COMMENT"
+          bash -c "$PR_COMMENT"
       - name: Comment the failure
         if: failure()
         run: |
           printf '%s\n' '<!-- demo-preview -->' "**Preview** of #$NUMBER was not destroyed ($REASON): $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. It still runs; the daily sweep tries again, or re-run the failed job." > comment.md
-          bash -c "$PREVIEW_COMMENT"
+          bash -c "$PR_COMMENT"
 
   # After main is deployed, by a push or a manual run: the newest CHANGELOG
   # entry becomes a tag and a GitHub release, once. The sites compare their
